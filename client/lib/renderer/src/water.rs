@@ -119,7 +119,7 @@ struct SceneCopy {
 
 pub struct WaterRenderer {
     pipeline: wgpu::RenderPipeline,
-    hd_pipeline: wgpu::RenderPipeline,
+    hd_pipeline: Option<wgpu::RenderPipeline>,
     scene_layout: wgpu::BindGroupLayout,
     scene_sampler: wgpu::Sampler,
     scene_copy: Option<SceneCopy>,
@@ -300,13 +300,21 @@ impl WaterRenderer {
             include_str!("shaders/water.wgsl"),
             &layouts,
         );
-        let hd_pipeline = create_pipeline(
-            device,
-            surface_format,
-            "water_hd",
-            include_str!("shaders/water_hd.wgsl"),
-            &[layouts[0], layouts[1], layouts[2], &scene_layout],
-        );
+        let hd_pipeline = if cfg!(target_os = "android") {
+            // GLSL (OpenGL ES) does not support `textureLoad` from depth textures
+            // (wgpu's water_hd.wgsl uses it for depth-driven refraction). Skip HD
+            // water on Android to avoid the pipeline creation panic; the regular
+            // water pipeline still renders water fine.
+            None
+        } else {
+            Some(create_pipeline(
+                device,
+                surface_format,
+                "water_hd",
+                include_str!("shaders/water_hd.wgsl"),
+                &[layouts[0], layouts[1], layouts[2], &scene_layout],
+            ))
+        };
 
         Some(Self {
             pipeline,
@@ -407,6 +415,11 @@ impl WaterRenderer {
         texture_cache: &TextureCache,
         elapsed: f32,
     ) {
+        // HD water is unavailable on Android (GLSL can't textureLoad from depth textures);
+        // fall back to the regular water pipeline.
+        let Some(hd_pipeline) = &self.hd_pipeline else {
+            return;
+        };
         let tex_name = &self.texture_names[texture_frame_at(elapsed, self.anim_speed)];
         let Some(tex_bg) = texture_cache.get(tex_name) else {
             return;
@@ -464,7 +477,7 @@ impl WaterRenderer {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&self.hd_pipeline);
+        pass.set_pipeline(hd_pipeline);
         pass.set_bind_group(0, &global_uniforms.bind_group, &[]);
         pass.set_bind_group(1, tex_bg, &[]);
         pass.set_bind_group(2, &self.uniform_bind_group, &[]);
