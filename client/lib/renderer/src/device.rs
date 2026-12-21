@@ -201,12 +201,14 @@ impl RenderDevice {
         };
 
         let info = adapter.get_info();
-        let mali_vulkan = cfg!(target_os = "android")
-            && info.backend == wgpu::Backend::Vulkan
-            && info.name.to_lowercase().contains("mali");
-        if mali_vulkan {
+        // On Android, Vulkan's tile-buffer depth/alpha-blending makes alpha-blended
+        // billboard sprites flicker in town (NPCs, players, signs overlapping buildings).
+        // Fall back to OpenGL ES for any Vulkan adapter on Android, not just Mali-by-name,
+        // since some drivers report the adapter under a different string.
+        let android_vulkan = cfg!(target_os = "android") && info.backend == wgpu::Backend::Vulkan;
+        if android_vulkan {
             tracing::warn!(
-                "Android Mali Vulkan adapter '{}': falling back to OpenGL ES (sprite flicker workaround)",
+                "Android Vulkan adapter '{}': falling back to OpenGL ES (sprite flicker workaround)",
                 info.name
             );
             let (instance, surface) = make(wgpu::Backends::GL);
@@ -219,7 +221,7 @@ impl RenderDevice {
                 .await
                 .unwrap_or_else(|e| panic!("no OpenGL ES adapter either: {e}"));
             let info = adapter.get_info();
-            tracing::info!("GPU (Mali->GL fallback): {} ({:?})", info.name, info.backend);
+            tracing::info!("GPU (Vulkan->GL fallback): {} ({:?})", info.name, info.backend);
             return (instance, surface, adapter);
         }
 

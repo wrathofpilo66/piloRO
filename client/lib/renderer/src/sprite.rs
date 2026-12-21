@@ -409,7 +409,17 @@ impl SpriteRenderer {
                     depth_write_enabled: write,
                     depth_compare: wgpu::CompareFunction::LessEqual,
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    bias: if !write {
+                        // alpha-blended billboards: push slightly toward camera so they
+                        // don't z-fight against ground/buildings on Mali tile-based GPUs
+                        Some(wgpu::DepthBiasState {
+                            constant: 1,
+                            slope_scale: 1.0,
+                            clamp: 0.0,
+                        })
+                    } else {
+                        None
+                    },
                 }),
                 SpriteDepth::Overlay => Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
