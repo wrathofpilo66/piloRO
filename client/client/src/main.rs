@@ -858,7 +858,7 @@ impl App {
     fn load_map(&mut self, map_name: &str) {
         tracing::info!("load_map: entering world '{}'", map_name);
         if let Some(renderer) = &self.renderer {
-            let _ = crate::nostalre_renderer::sprite::set_filtering(
+            let _ = nostalre_renderer::sprite::set_filtering(
                 self.config.custom.filtering.sprites,
             );
         }
