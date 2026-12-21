@@ -31,22 +31,7 @@ pub struct RenderDevice {
 
 impl RenderDevice {
     pub async fn new(window: Arc<winit::window::Window>) -> Self {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all().with_env(),
-            flags: wgpu::InstanceFlags::from_build_config().with_env(),
-            ..Default::default()
-        });
-
-        let surface = instance.create_surface(window.clone()).unwrap();
-
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-            })
-            .await
-            .unwrap();
+        let (instance, surface, adapter) = Self::request_adapter(window.clone()).await;
 
         let info = adapter.get_info();
         tracing::info!("GPU: {} ({:?})", info.name, info.backend);
@@ -154,6 +139,53 @@ impl RenderDevice {
             depth_texture,
             depth_view,
         }
+    }
+
+    /// Pick a Vulkan adapter, but fall back to OpenGL ES on Android Mali GPUs:
+    /// Mali's Vulkan tile-buffer depth/alpha-blending makes alpha-blended
+    /// billboard sprites flicker in and out (wgpu on Vulkan).
+    async fn request_adapter(
+        window: Arc<winit::window::Window>,
+    ) -> (wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter) {
+        let make = |backends: wgpu::Backends| {
+            let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                backends,
+                flags: wgpu::InstanceFlags::from_build_config().with_env(),
+                ..Default::default()
+            });
+            let surface = instance.create_surface(window.clone()).unwrap();
+            (instance, surface)
+        };
+        let (instance, surface) = make(wgpu::Backends::all().with_env());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+            })
+            .await
+            .unwrap();
+        let info = adapter.get_info();
+        let mali_vulkan = cfg!(target_os = "android")
+            && info.backend == wgpu::Backend::Vulkan
+            && info.name.to_lowercase().contains("mali");
+        if mali_vulkan {
+            tracing::warn!(
+                "Android Mali Vulkan adapter '{}': falling back to OpenGL ES (sprite flicker workaround)",
+                info.name
+            );
+            let (instance, surface) = make(wgpu::Backends::GL);
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::HighPerformance,
+                    compatible_surface: Some(&surface),
+                    force_fallback_adapter: false,
+                })
+                .await
+                .unwrap();
+            return (instance, surface, adapter);
+        }
+        (instance, surface, adapter)
     }
 
     pub(crate) fn create_depth_texture(

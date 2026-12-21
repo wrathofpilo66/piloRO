@@ -53,7 +53,7 @@ cmake -S "$RATHENA" -B "$cm" -G "Unix Makefiles" \
 	-DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$cm/lib" >"$OUT/configure.log" 2>&1 || { tail -40 "$OUT/configure.log" >&2; exit 1; }
 
 echo "== build (objects and static libraries; the executables link as a check that every symbol resolves)"
-make -C "$cm" -j"$(sysctl -n hw.ncpu)" login-server char-server map-server >"$OUT/make.log" 2>&1 \
+make -C "$cm" -j"$( [ "$(uname)" = Darwin ] && sysctl -n hw.ncpu || nproc )" login-server char-server map-server >"$OUT/make.log" 2>&1 \
 	|| { grep -E 'error' "$OUT/make.log" | head -40 >&2; tail -20 "$OUT/make.log" >&2; exit 1; }
 [ -f "$cm/bin/map-server" ] || { echo "the map server did not build" >&2; exit 1; }
 

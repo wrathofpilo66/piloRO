@@ -34,6 +34,29 @@ PACKAGE=com.batteryshark.playro
 step="${1:-all}"
 mkdir -p "$OUT"
 
+# resize src w h dst: exact WxH, macOS via sips, Linux via ImageMagick (convert/magick)
+resize() {
+	local src="$1" w="$2" h="$3" dst="$4"
+	if [ "$(uname)" = Darwin ]; then
+		sips -z "$w" "$h" "$src" --out "$dst" >/dev/null
+	elif command -v convert >/dev/null 2>&1; then
+		convert "$src" -resize "${w}x${h}!" "$dst" >/dev/null
+	elif command -v magick >/dev/null 2>&1; then
+		magick "$src" -resize "${w}x${h}!" "$dst" >/dev/null
+	else
+		echo "no image resizer (sips/convert/magick) for $dst" >&2; exit 1
+	fi
+}
+
+# sha256_file path: prints hex digest, macOS via shasum, Linux via sha256sum
+sha256_file() {
+	if command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d' ' -f1
+	else
+		sha256sum "$1" | cut -d' ' -f1
+	fi
+}
+
 do_servers() {
 	"$ANDROID_DIR/servers/build-servers.sh"
 }
@@ -145,14 +168,19 @@ do_package() {
 	# foreground inside the 66 dp safe zone, the Prontera field as the background, 108 dp layers per density
 	local icon="$OUT/icon-1024.png"
 	if [ ! -f "$icon" ] || [ "$IOS_DIR/assets/app-icon-source.png" -nt "$icon" ]; then
-		xcrun swift "$IOS_DIR/scripts/upscale-icon.swift" "$IOS_DIR/assets/app-icon-source.png" "$icon" 1024
+		if [ "$(uname)" = Darwin ]; then
+			xcrun swift "$IOS_DIR/scripts/upscale-icon.swift" "$IOS_DIR/assets/app-icon-source.png" "$icon" 1024
+		else
+			convert "$IOS_DIR/assets/app-icon-source.png" -resize "1024x1024!" "$icon" 2>/dev/null \
+				|| magick "$IOS_DIR/assets/app-icon-source.png" -resize "1024x1024!" "$icon"
+		fi
 	fi
 	for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
 		local dir="$res/mipmap-${d%%:*}" px="${d#*:}"
 		mkdir -p "$dir"
-		sips -z "${px%%:*}" "${px%%:*}" "$icon" --out "$dir/ic_launcher.png" >/dev/null
-		sips -z "${px##*:}" "${px##*:}" "$IOS_DIR/assets/app-icon-android-foreground.png" --out "$dir/ic_launcher_foreground.png" >/dev/null
-		sips -z "${px##*:}" "${px##*:}" "$IOS_DIR/assets/app-icon-android-background.png" --out "$dir/ic_launcher_background.png" >/dev/null
+		resize "$icon" "${px%%:*}" "${px%%:*}" "$dir/ic_launcher.png"
+		resize "$IOS_DIR/assets/app-icon-android-foreground.png" "${px##*:}" "${px##*:}" "$dir/ic_launcher_foreground.png"
+		resize "$IOS_DIR/assets/app-icon-android-background.png" "${px##*:}" "${px##*:}" "$dir/ic_launcher_background.png"
 	done
 	mkdir -p "$res/mipmap-anydpi-v26"
 	cat > "$res/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
@@ -168,7 +196,7 @@ XML
 	tar -C "$OUT/payload" --no-xattrs --format ustar -cf "$work/assets/payload.tar" . 2>/dev/null \
 		|| COPYFILE_DISABLE=1 tar -C "$OUT/payload" -cf "$work/assets/payload.tar" .
 	local sha
-	sha="$(shasum -a 256 "$work/assets/payload.tar" | cut -c1-16)"
+	sha="$(sha256_file "$work/assets/payload.tar" | cut -c1-16)"
 	printf '%s-%s\n' "$NAME" "$sha" > "$work/assets/payload.stamp"
 
 	echo "== link"
@@ -199,7 +227,7 @@ XML
 	rm -rf "$work/classes" "$work/res" "$work/res-flat" "$work/lib" "$work/unsigned.apk" "$work/aligned.apk"
 	echo "versionCode $code, versionName $NAME, target-sdk $ANDROID_TARGET_SDK, min-sdk $ANDROID_API"
 	ls -la "$APK"
-	echo "apk sha256: $(shasum -a 256 "$APK" | cut -d' ' -f1)"
+	echo "apk sha256: $(sha256_file "$APK")"
 	echo "Packaged: $APK"
 }
 
