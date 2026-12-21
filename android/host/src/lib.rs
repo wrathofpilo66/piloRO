@@ -130,7 +130,7 @@ fn android_main(app: AndroidApp) {
         redirect_stdio(&dirs.logs.join("stdio.log"));
     }
     init_logging(&dirs.logs.join("client.log"));
-    install_panic_hook();
+    install_panic_hook(&dirs.logs);
     logcat(&format!("PlayRO Android host starting; logs in {}", dirs.logs.display()));
     tracing::info!(
         "PlayRO Android host {} starting; build {}; payload {}, game {}, support {}, external {}",
@@ -528,11 +528,16 @@ fn init_logging(path: &Path) {
         .ok();
 }
 
-fn install_panic_hook() {
+fn install_panic_hook(logs: &Path) {
     let report = std::panic::take_hook();
+    let crash_log = logs.join("crash.log");
     std::panic::set_hook(Box::new(move |info| {
         tracing::error!("panic: {info}");
-        logcat(&format!("panic: {info}"));
+        let text = format!("panic: {info}\n");
+        let _ = fs::write(&crash_log, &text);
+        if let Ok(text) = CString::new(text.replace('\0', " ")) {
+            unsafe { __android_log_write(6, c"PlayRO".as_ptr(), text.as_ptr()) };
+        }
         report(info);
     }));
 }

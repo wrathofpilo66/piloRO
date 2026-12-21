@@ -856,6 +856,12 @@ impl App {
     }
 
     fn load_map(&mut self, map_name: &str) {
+        tracing::info!("load_map: entering world '{}'", map_name);
+        if let Some(renderer) = &self.renderer {
+            let _ = crate::nostalre_renderer::sprite::set_filtering(
+                self.config.custom.filtering.sprites,
+            );
+        }
         let grf = match &self.grf {
             Some(g) => g,
             None => return,
@@ -948,7 +954,9 @@ impl App {
 
         if let Some(renderer) = &mut self.renderer {
             let fog = if self.config.fog { map_data.fog } else { None };
+            tracing::info!("load_map: calling renderer.load_map_prefetched for '{}'", map_name);
             renderer.load_map_prefetched(&map_data.gnd, &map_data.rsw, grf, fog, files.take());
+            tracing::info!("load_map: renderer.load_map_prefetched done for '{}'", map_name);
 
             // the map's own effects now; every other effect loads a little each frame (`effect_loader`)
             spr_paths.sort();
