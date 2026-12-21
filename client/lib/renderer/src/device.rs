@@ -33,7 +33,13 @@ impl RenderDevice {
     pub async fn new(window: Arc<winit::window::Window>) -> Self {
         let (instance, surface, adapter) = Self::request_adapter(window.clone()).await;
 
-        let required_limits = wgpu::Limits::default().using_resolution(adapter.limits());
+        let mut required_limits = wgpu::Limits::default().using_resolution(adapter.limits());
+        // Mali-G52 and other mobile GPUs only allow 4 color attachments; requesting 8
+        // (the wgpu default) panics device creation on those adapters. Cap to what the
+        // adapter supports.
+        required_limits.max_color_attachments = required_limits
+            .max_color_attachments
+            .min(adapter.limits().max_color_attachments);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("nostalre-client"),
