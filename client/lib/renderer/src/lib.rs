@@ -409,6 +409,7 @@ impl Renderer {
         dpi_scale: f32,
     ) -> Self {
         let device = RenderDevice::new(window).await;
+        tracing::info!("Renderer::new: RenderDevice ready (surface {}x{}, format {:?})", device.surface_config.width, device.surface_config.height, device.surface_format);
         let camera = Camera::with_aspect(
             device.surface_config.width as f32 / device.surface_config.height as f32,
         );

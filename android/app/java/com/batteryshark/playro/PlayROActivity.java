@@ -40,13 +40,16 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.util.Log;
 
 public class PlayROActivity extends NativeActivity {
     private Vibrator vibrator;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        Log.e("PlayRO", "PlayROActivity.onCreate: NativeActivity starting, loading libplayro.so");
         super.onCreate(savedInstanceState);
+        Log.e("PlayRO", "PlayROActivity.onCreate: super.onCreate done, libplayro.so loaded");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try {
             VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);

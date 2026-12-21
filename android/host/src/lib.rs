@@ -122,6 +122,7 @@ fn android_main(app: AndroidApp) {
         logcat("android_main again in the same process: ending it (the next launch starts fresh)");
         lifecycle::end_process();
     }
+    logcat("android_main: libplayro.so loaded, NativeActivity entry reached");
     let mut dirs = dirs(&app);
     let _ = fs::create_dir_all(&dirs.logs);
     rotate_logs(&dirs.logs);
@@ -154,6 +155,7 @@ fn android_main(app: AndroidApp) {
     }
     let _ = fs::create_dir_all(&dirs.game);
     find_game(&mut dirs);
+    logcat(&format!("game folder: {} (readable: {})", dirs.game.display(), fs::metadata(dirs.game.join("data.grf")).map(|m| m.len() > 0).unwrap_or(false)));
     let _ = fs::create_dir_all(saves_dir(&dirs));
     let clock_24h = java::clock_24h();
     tracing::info!("clock: {}", match clock_24h { Some(true) => "24-hour", Some(false) => "12-hour", None => "unknown (24-hour)" });
@@ -287,6 +289,7 @@ fn android_main(app: AndroidApp) {
     }
 
     tracing::info!("starting the game");
+    logcat("starting the game: creating window and wgpu device (RenderDevice::new)");
     nostalre_client::set_exit_hook(lifecycle::save_and_quit);
     // the app to the background (Home, another app, the screen off): the window loses focus, the save runs
     nostalre_client::set_focus_lost_hook(lifecycle::save_on_focus_lost);

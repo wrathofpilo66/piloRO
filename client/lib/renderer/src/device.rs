@@ -33,9 +33,6 @@ impl RenderDevice {
     pub async fn new(window: Arc<winit::window::Window>) -> Self {
         let (instance, surface, adapter) = Self::request_adapter(window.clone()).await;
 
-        let info = adapter.get_info();
-        tracing::info!("GPU: {} ({:?})", info.name, info.backend);
-
         let required_limits = wgpu::Limits::default().using_resolution(adapter.limits());
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -48,6 +45,7 @@ impl RenderDevice {
             })
             .await
             .unwrap();
+        tracing::info!("wgpu device created ({})", device.limits().max_texture_dimension_1d);
 
         let size = window.inner_size();
         let surface_caps = surface.get_capabilities(&adapter);
@@ -123,9 +121,17 @@ impl RenderDevice {
             },
         };
         surface.configure(&device, &surface_config);
+        tracing::info!(
+            "swapchain configured: {}x{} format={:?} present_mode={:?}",
+            surface_config.width,
+            surface_config.height,
+            surface_format,
+            present_mode
+        );
 
         let (depth_texture, depth_view) =
             Self::create_depth_texture(&device, surface_config.width, surface_config.height);
+        tracing::info!("depth texture created: {:?}", DEPTH_FORMAT);
 
         Self {
             instance,
@@ -141,9 +147,10 @@ impl RenderDevice {
         }
     }
 
-    /// Pick a Vulkan adapter, but fall back to OpenGL ES on Android Mali GPUs:
-    /// Mali's Vulkan tile-buffer depth/alpha-blending makes alpha-blended
-    /// billboard sprites flicker in and out (wgpu on Vulkan).
+    /// Pick a Vulkan adapter, but fall back to OpenGL ES on Android Mali GPUs
+    /// (Mali's Vulkan tile-buffer depth/alpha-blending makes alpha-blended
+    /// billboard sprites flicker in and out) or whenever Vulkan cannot produce
+    /// an adapter at all.
     async fn request_adapter(
         window: Arc<winit::window::Window>,
     ) -> (wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter) {
@@ -156,15 +163,37 @@ impl RenderDevice {
             let surface = instance.create_surface(window.clone()).unwrap();
             (instance, surface)
         };
+
+        // First choice: Vulkan (all backends). On Android this may resolve to
+        // Vulkan; if it cannot, or the adapter is a Mali GPU, fall back to GL.
         let (instance, surface) = make(wgpu::Backends::all().with_env());
-        let adapter = instance
+        let adapter_result = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
             })
-            .await
-            .unwrap();
+            .await;
+
+        let adapter = match adapter_result {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!("Vulkan adapter request failed ({e}): falling back to OpenGL ES");
+                let (instance, surface) = make(wgpu::Backends::GL);
+                let adapter = instance
+                    .request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::HighPerformance,
+                        compatible_surface: Some(&surface),
+                        force_fallback_adapter: false,
+                    })
+                    .await
+                    .unwrap_or_else(|e| panic!("no OpenGL ES adapter either: {e}"));
+                let info = adapter.get_info();
+                tracing::info!("GPU (GL fallback): {} ({:?})", info.name, info.backend);
+                return (instance, surface, adapter);
+            }
+        };
+
         let info = adapter.get_info();
         let mali_vulkan = cfg!(target_os = "android")
             && info.backend == wgpu::Backend::Vulkan
@@ -182,9 +211,13 @@ impl RenderDevice {
                     force_fallback_adapter: false,
                 })
                 .await
-                .unwrap();
+                .unwrap_or_else(|e| panic!("no OpenGL ES adapter either: {e}"));
+            let info = adapter.get_info();
+            tracing::info!("GPU (Mali->GL fallback): {} ({:?})", info.name, info.backend);
             return (instance, surface, adapter);
         }
+
+        tracing::info!("GPU: {} ({:?})", info.name, info.backend);
         (instance, surface, adapter)
     }
 
